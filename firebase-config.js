@@ -5,9 +5,11 @@
 // 이 값은 공개되어도 괜찮은 접속 정보입니다. (비밀번호가 아닙니다. 지키는 일은 보안 규칙이 합니다)
 
 export const firebaseConfig = {
-  // apiKey: "…",
-  // authDomain: "…firebaseapp.com",
-  // databaseURL: "https://…firebasedatabase.app",
-  // projectId: "…",
-  // appId: "…",
+  apiKey: "AIzaSyDTP2vIerDdMIFjt7q1oUUe4hbWB-7ot9I",
+  authDomain: "hwayang-worship.firebaseapp.com",
+  databaseURL: "https://hwayang-worship-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "hwayang-worship",
+  storageBucket: "hwayang-worship.firebasestorage.app",
+  messagingSenderId: "672786333075",
+  appId: "1:672786333075:web:fde3480150ea44bd463c66"
 };
