@@ -7,7 +7,7 @@
 addEventListener("error", function (e) {
   if (!/export|import|binding|module/i.test(String((e && e.message) || ""))) return;
   try { var t = +sessionStorage.getItem("wsl:heal") || 0; if (Date.now() - t < 60000) return; sessionStorage.setItem("wsl:heal", Date.now()); } catch (x) { return; }
-  var u = [location.href, "js/bulletin.js","js/church.js","js/conti.js","js/dateinput.js","js/deck.js","js/drive.js","js/firebase.js","js/fonts.js","js/fresh.js","js/hwp.js","js/live.js","js/media.js","js/pptx.js","js/printkit.js","js/render.js","js/version.js","js/viewers.js","firebase-config.js","css/studio.css"];
+  var u = [location.href, "js/bulletin.js","js/church.js","js/conti.js","js/dateinput.js","js/deck.js","js/drive.js","js/firebase.js","js/fonts.js","js/fresh.js","js/hwp.js","js/live.js","js/media.js","js/player.js","js/pptx.js","js/printkit.js","js/render.js","js/version.js","js/viewers.js","firebase-config.js","css/studio.css"];
   try { performance.getEntriesByType("resource").forEach(function (r) { if (r.name.indexOf(location.origin) === 0 && /\.(m?js|css)(\?|$)/.test(r.name)) u.push(r.name); }); } catch (x) {}
   Promise.all(u.map(function (x) { return fetch(new URL(x, location.href).href, { cache: "reload" }).catch(function () {}); })).then(function () { location.reload(); });
 }, true);
@@ -63,28 +63,7 @@ addEventListener("error", function (e) {
       </section>
     </div>
     <div class="pr-right"><div class="cap">다음</div><div class="pr-next" id="next"></div>
-      <section class="pr-yt" id="yt">
-        <div class="cap">▶ 유튜브 바로 송출</div>
-        <div class="row"><input type="url" id="yt-url" placeholder="유튜브 주소 붙여 넣기 (유튜브 [공유] → [복사])" inputmode="url"></div>
-        <div class="pr-yt-prev" id="yt-prev"><span class="muted">주소를 넣으면 여기에 미리 보기가 나옵니다.</span></div>
-        <div class="pr-yt-btns">
-          <button class="btn primary" id="yt-go" disabled>📺 큰 화면으로 송출</button>
-          <button class="btn" id="yt-toggle" disabled>⏯ 멈춤/재생</button>
-          <button class="btn" id="yt-restart" disabled>⏮ 처음부터</button>
-          <button class="btn" id="yt-unmute" hidden>🔊 소리 켜기</button>
-          <button class="btn" id="yt-stop" disabled>■ 끝내고 슬라이드로</button>
-        </div>
-        <div class="ybar" id="ybar-panel">
-          <button class="btn sm" data-yb="back" title="10초 뒤로">⏪ 10초</button>
-          <input type="range" class="yb-seek" data-yb="seek" min="0" max="1000" value="0" step="1" title="끌어서 원하는 곳으로">
-          <button class="btn sm" data-yb="fwd" title="10초 앞으로">10초 ⏩</button>
-          <span class="yb-time" data-yb="time">0:00 / 0:00</span>
-          <button class="btn sm" data-yb="mute" title="소리 끄기/켜기">🔊</button>
-          <input type="range" class="yb-vol" data-yb="vol" min="0" max="100" value="100" title="소리 크기">
-        </div>
-        <p class="cap" id="yt-stat"></p>
-        <div class="pr-yt-recent" id="yt-recent"></div>
-      </section>
+      <section id="md-root"></section>
       <p class="cap" style="margin-top:10px;line-height:1.7">→ · 스페이스 · PageDown: 다음 · ← · PageUp: 이전<br>B: 검은 화면 · L: 로고 · 무선 클리커도 그대로 됩니다.</p></div>
   </div>
   <div class="pr-pad">
@@ -111,9 +90,10 @@ import { onDatePick } from "./js/dateinput.js";
 import { requireAdmin } from "./js/firebase.js";
 import { mountStage, slideLabel, preloadSlides, esc } from "./js/render.js";
 import { watchChurch, SLIDE_THEMES, slideLayers, saveSlideColor, getChurch } from "./js/church.js";
-import { watchDeck, expandItems, upcomingSunday, validDeckId, cleanDeck, parseYouTube, ytThumb, uiType, seqOf, itemsFromSeq, restoreBase } from "./js/deck.js";
+import { watchDeck, expandItems, upcomingSunday, validDeckId, cleanDeck, uiType, seqOf, itemsFromSeq, restoreBase } from "./js/deck.js";
 import { createLive, clamp, keepAwake, watchDisplayPresence } from "./js/live.js";
 import { mountViewerButton } from "./js/viewers.js";
+import { createMediaCtl, mountMediaUI } from "./js/player.js";
 import { localFileToImages } from "./js/drive.js";
 import { uploadMedia, pptKey } from "./js/media.js";
 
@@ -143,14 +123,17 @@ requireAdmin($("gate"), () => {
   paintBg(getChurch());
 
   let slides = [], items = [], base = null, deckTitle = "", deckId = null, unwatch = null;
-  let ytLive = null;   // 지금 큰 화면에 나가는 유튜브 { id, start, title }
+  // 유튜브 · 음악 (예배 전 찬양 · 예배 중 영상 · 기도회 음악): 목록은 저장되어 다음 주에도 남음
+  const mctl = createMediaCtl("presenter");
+  let ytLive = null;   // 지금 '큰 화면'으로 나가는 유튜브 { vid, title }
 
   function render() {
     const s = live.state;
     const i = clamp(s.index || 0, 0, Math.max(0, slides.length - 1));
-    drawCur(ytLive ? { type: "video", vid: ytLive.id, title: ytLive.title || "유튜브" } : s.mode === "black" ? { type: "black" } : s.mode === "logo" ? { type: "logo" } : slides[i]);
+    ytLive = mctl.screenNow();
+    drawCur(ytLive ? { type: "video", vid: ytLive.vid, title: ytLive.title || "유튜브" } : s.mode === "black" ? { type: "black" } : s.mode === "logo" ? { type: "logo" } : slides[i]);
     drawNext(slides[i + 1] || { type: "black" });
-    $("now").textContent = ytLive ? "▶ 유튜브 송출 중 · [■ 끝내고 슬라이드로] 또는 [다음 ▶]을 누르면 슬라이드로 돌아갑니다"
+    $("now").textContent = ytLive ? "📺 유튜브를 큰 화면에 송출 중 · [■ 끄기] 또는 [다음 ▶]을 누르면 슬라이드로 돌아갑니다"
       : !slides.length ? "이 날짜에 준비된 예배가 없습니다. [📝 고치기]에서 만들거나 왼쪽 [＋ PPT]로 시작하세요."
       : s.mode === "black" ? "검은 화면 송출 중" : s.mode === "logo" ? "교회 로고 송출 중" : `${i + 1} / ${slides.length} · ${slideLabel(slides[i])}`;
     $("m-black").classList.toggle("on", s.mode === "black");
@@ -248,10 +231,11 @@ requireAdmin($("gate"), () => {
   };
 
   /* ---------- 끌어서 옮기기 ----------
-     · 작은 그림(장 하나)을 끌면 그 장만 옮겨짐 (다른 순서 사이 어디든)
+     · 작은 그림(장 하나)을 끌면 그 장이 떠서 따라오고, 놓을 자리는 점선 빈칸, 다른 장은 비켜 줌
      · 순서 이름 줄(⠿)을 끌면 그 순서 전체가 옮겨짐 */
   let drag = null;
   const list = $("list");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   list.addEventListener("pointerdown", (e) => {
     if (e.button > 0 || e.target.closest(".tg-b")) return;
     const th = e.target.closest(".th"), hd = e.target.closest(".tg-hd");
@@ -260,7 +244,7 @@ requireAdmin($("gate"), () => {
     Object.assign(drag, { x0: e.clientX, y0: e.clientY, on: false, id: e.pointerId });
     if (hd) hd.setPointerCapture(e.pointerId);
   });
-  function dropSpot(x, y) {   // 마우스 위치 → { gap: 새로 들어갈 자리(장 번호 앞), bar 위치 }
+  function dropSpot(x, y) {   // 마우스 위치 → { gap: 새로 들어갈 자리(장 번호 앞), t: 가장 가까운 장, after }
     const ths = [...list.querySelectorAll(".th")];
     if (!ths.length) return { gap: 0 };
     let best = null, bd = 1e9;
@@ -278,50 +262,92 @@ requireAdmin($("gate"), () => {
     for (const g of groups) { const r = g.getBoundingClientRect(); if (y < r.top + r.height / 2) return { to: +g.dataset.item, g }; }
     return { to: groups.length, g: null };
   }
+  /** 빈자리를 옮길 때 다른 장들이 부드럽게 비켜 가게 (처음 자리 → 새 자리로 미끄러짐) */
+  function slideAside(change) {
+    const els = [...list.querySelectorAll(".th, .tg-hd, .tg, .pr-ph")].filter((x) => x !== drag?.el);
+    const before = new Map(els.map((x) => [x, x.getBoundingClientRect()]));
+    change();
+    if (calm) return;
+    for (const x of els) {
+      if (!x.isConnected || x.classList.contains("tg")) continue;
+      const a = before.get(x), b = x.getBoundingClientRect();
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (!dx && !dy) continue;
+      x.style.transition = "none"; x.style.transform = `translate(${dx}px, ${dy}px)`;
+      requestAnimationFrame(() => { x.style.transition = "transform .18s ease"; x.style.transform = ""; });
+    }
+  }
+  function placeHole(e) {   // 놓을 자리에 빈칸(점선)을 만들고, 다른 장은 비켜 줌
+    if (drag.kind === "slide") {
+      const sp = dropSpot(e.clientX, e.clientY);
+      const same = sp.gap === drag.from || sp.gap === drag.from + 1;
+      const key = same ? "home" : String(sp.gap);   // 같은 자리면 빈칸을 다시 옮기지 않음(떨림 방지)
+      if (key === drag.key) return; drag.key = key; drag.gap = same ? null : sp.gap;
+      slideAside(() => {
+        if (same) { drag.hole.remove(); return; }
+        sp.t.insertAdjacentElement(sp.after ? "afterend" : "beforebegin", drag.hole);
+      });
+    } else {
+      const sp = groupSpot(e.clientY);
+      const same = sp.to === drag.from || sp.to === drag.from + 1;
+      const key = same ? "home" : String(sp.to);
+      if (key === drag.key) return; drag.key = key; drag.to = same ? null : sp.to;
+      slideAside(() => {
+        if (same) { drag.hole.remove(); return; }
+        if (sp.g) sp.g.before(drag.hole); else list.appendChild(drag.hole);
+      });
+    }
+  }
+  function flyTo(ghost, r, then) {   // 놓으면 떠 있던 그림이 제자리로 내려앉음
+    if (calm || !r) { ghost.remove(); then && then(); return; }
+    ghost.style.transition = "left .16s ease, top .16s ease, width .16s ease, height .16s ease, transform .16s ease, opacity .16s ease";
+    Object.assign(ghost.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", transform: "none", opacity: "1" });
+    setTimeout(() => { ghost.remove(); then && then(); }, 170);
+  }
   list.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    if (!drag.on && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 8) return;
+    if (!drag.on && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) return;
     if (!drag.on) {
-      drag.on = true; drag.el.classList.add("dragging"); document.body.classList.add("pr-dragging");
+      drag.on = true; document.body.classList.add("pr-dragging");
       if (!drag.el.hasPointerCapture?.(e.pointerId)) try { list.setPointerCapture(e.pointerId); } catch (x) {}
-      drag.bar = document.createElement("div"); drag.bar.className = "tg-drop"; list.appendChild(drag.bar);
-      drag.ghost = document.createElement("div"); drag.ghost.className = "pr-ghost";
-      drag.ghost.textContent = drag.kind === "slide" ? `${drag.from + 1}. ${slideLabel(slides[drag.from])}` : `⠿ ${drag.el.querySelector(".tg-name").textContent} 전체`;
-      document.body.appendChild(drag.ghost);
+      const r = drag.el.getBoundingClientRect();
+      drag.dx = drag.x0 - r.left; drag.dy = drag.y0 - r.top;
+      // 집은 장(또는 순서 전체)의 작은 그림이 그대로 떠서 마우스를 따라다님
+      const g = drag.el.cloneNode(true); g.classList.remove("cur", "dragging");
+      g.className += " pr-lift" + (drag.kind === "group" ? " pr-lift-g" : "");
+      Object.assign(g.style, { position: "fixed", zIndex: 60, pointerEvents: "none", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: (drag.kind === "group" ? Math.min(r.height, 220) : r.height) + "px" });
+      document.body.appendChild(g); drag.ghost = g;
+      requestAnimationFrame(() => g.classList.add("up"));
+      drag.el.classList.add("dragging");   // 원래 자리는 흐리게 남음
+      drag.hole = document.createElement("div");
+      drag.hole.className = drag.kind === "slide" ? "pr-ph" : "pr-ph pr-ph-g";
+      if (drag.kind === "group") drag.hole.style.height = Math.min(r.height, 120) + "px";
     }
     e.preventDefault();
-    drag.ghost.style.left = e.clientX + 14 + "px"; drag.ghost.style.top = e.clientY + 10 + "px";
+    drag.ghost.style.left = e.clientX - drag.dx + "px"; drag.ghost.style.top = e.clientY - drag.dy + "px";
     const br = list.getBoundingClientRect();
     if (e.clientY < br.top + 40) list.scrollTop -= 16; else if (e.clientY > br.bottom - 40) list.scrollTop += 16;   // 끝에 가면 저절로 넘김
-    const lr = list.getBoundingClientRect(), st = list.scrollTop;
-    if (drag.kind === "slide") {
-      const sp = dropSpot(e.clientX, e.clientY); drag.gap = sp.gap;
-      if (sp.t) { const r = sp.t.getBoundingClientRect();
-        Object.assign(drag.bar.style, { left: (sp.after ? r.right + 1 : r.left - 5) - lr.left + "px", top: r.top - lr.top + st + "px", width: "4px", height: r.height + "px", right: "auto" }); }
-    } else {
-      const sp = groupSpot(e.clientY); drag.to = sp.to;
-      const groups = [...list.querySelectorAll(".tg")], last = groups[groups.length - 1];
-      const top = sp.g ? sp.g.offsetTop - 3 : last ? last.offsetTop + last.offsetHeight + 1 : 0;
-      Object.assign(drag.bar.style, { left: "4px", right: "4px", width: "auto", height: "4px", top: top + "px" });
-    }
+    placeHole(e);
   });
   const endDrag = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag; drag = null;
-    d.el.classList.remove("dragging"); document.body.classList.remove("pr-dragging");
-    if (d.bar) d.bar.remove(); if (d.ghost) d.ghost.remove();
+    document.body.classList.remove("pr-dragging");
     if (!d.on) { if (d.kind === "slide" && e.type === "pointerup") go({ deckId, index: d.from, mode: "slide" }); return; }
     d.el.dataset.justDragged = "1"; setTimeout(() => delete d.el.dataset.justDragged, 50);
     const seq = seqOf(items);
-    if (d.kind === "slide") {
-      if (d.gap == null || d.gap === d.from || d.gap === d.from + 1) return;
-      const [m] = seq.splice(d.from, 1); seq.splice(d.gap > d.from ? d.gap - 1 : d.gap, 0, m);
-      commit(seq);
-    } else {
-      if (d.to == null || d.to === d.from || d.to === d.from + 1) return;
+    let next = null;
+    if (e.type === "pointerup" && d.kind === "slide" && d.gap != null) {
+      const [m] = seq.splice(d.from, 1); seq.splice(d.gap > d.from ? d.gap - 1 : d.gap, 0, m); next = seq;
+    } else if (e.type === "pointerup" && d.kind === "group" && d.to != null) {
       const order = items.map((_, k) => k); const [m] = order.splice(d.from, 1); order.splice(d.to > d.from ? d.to - 1 : d.to, 0, m);
-      commit(order.flatMap((k) => seq.filter((r) => r.it === items[k])));
+      next = order.flatMap((k) => seq.filter((r) => r.it === items[k]));
     }
+    const target = next && d.hole.isConnected ? d.hole.getBoundingClientRect() : d.el.getBoundingClientRect();
+    flyTo(d.ghost, d.kind === "group" ? { left: target.left, top: target.top, width: target.width, height: Math.min(target.height, 220) } : target, () => {
+      if (next) commit(next).finally(() => { if (d.el.isConnected) { d.el.classList.remove("dragging"); d.hole.remove(); } });   // 저장되면 목록이 새 순서로 다시 그려짐
+      else { d.el.classList.remove("dragging"); if (d.hole.isConnected) slideAside(() => d.hole.remove()); }
+    });
   };
   list.addEventListener("pointerup", endDrag);
   list.addEventListener("pointercancel", endDrag);
@@ -377,46 +403,8 @@ requireAdmin($("gate"), () => {
   let vHeard = 0;
   const VSTAT = { loading: "⏳ 영상 불러오는 중…", playing: "▶ 큰 화면에서 재생 중", paused: "⏸ 멈춤", ended: "■ 영상이 끝났습니다 (큰 화면은 검게)",
     muted: "🔇 소리 없이 재생 중: 송출 창(프로젝터 화면)을 마우스로 한 번 클릭하면 소리가 납니다", none: "" };
-  const RECENT = "wsl:yt-recent";
-  const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || "[]"); } catch (e) { return []; } };
-  function paintRecent() {
-    $("yt-recent").innerHTML = recent().map((r, k) => `<button class="btn sm" data-r="${k}" title="${esc(r.url)}">${esc(r.title || r.url).slice(0, 26)}</button>`).join("");
-  }
-  let ytPick = null;
-  async function pickUrl(url) {
-    const y = parseYouTube(url); ytPick = y ? { ...y, url, title: "" } : null;
-    $("yt-go").disabled = !y;
-    $("yt-prev").innerHTML = y ? `<img src="${ytThumb(y.id)}" alt="" referrerpolicy="no-referrer"><div><b id="yt-title">영상</b>${y.start ? `<br><span class="cap">${Math.floor(y.start / 60)}분 ${y.start % 60}초부터</span>` : ""}</div>`
-      : url.trim() ? `<span class="bad">유튜브 주소가 아닙니다. 유튜브에서 [공유] → [복사]한 주소를 넣어 주세요.</span>` : `<span class="muted">주소를 넣으면 여기에 미리 보기가 나옵니다.</span>`;
-    if (!y) return;
-    const known = recent().find((r) => r.url === url);
-    if (known && known.title) { ytPick.title = known.title; $("yt-title").textContent = known.title; return; }
-    try { const r = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + y.id));
-      if (r.ok && ytPick && ytPick.id === y.id) { const j = await r.json(); ytPick.title = String(j.title || ""); const t = $("yt-title"); if (t) t.textContent = ytPick.title || "영상"; } } catch (e) {}
-  }
-  $("yt-url").addEventListener("input", () => pickUrl($("yt-url").value));
-  $("yt-recent").onclick = (e) => { const b = e.target.closest("[data-r]"); if (!b) return; const r = recent()[+b.dataset.r]; $("yt-url").value = r.url; pickUrl(r.url); };
-  function ytButtons() {
-    ["yt-toggle", "yt-restart", "yt-stop"].forEach((id) => $(id).disabled = !ytLive);
-    $("yt").classList.toggle("on", !!ytLive);
-  }
-  $("yt-go").onclick = () => {
-    if (!ytPick) return;
-    if (!vbc) { alert("이 브라우저에서는 유튜브 송출을 할 수 없습니다. 크롬이나 엣지를 써 주세요."); return; }
-    ytLive = { id: ytPick.id, start: ytPick.start, title: ytPick.title };
-    vbc.postMessage({ panel: { vid: ytLive.id, start: ytLive.start, title: ytLive.title } });
-    const list2 = [{ url: ytPick.url, title: ytPick.title }, ...recent().filter((r) => r.url !== ytPick.url)].slice(0, 6);
-    try { localStorage.setItem(RECENT, JSON.stringify(list2)); } catch (e) {} paintRecent();
-    $("yt-stat").textContent = VSTAT.loading;
-    const t = Date.now(); setTimeout(() => { if (vHeard < t && ytLive) $("yt-stat").textContent = "⚠ 송출 창이 대답하지 않습니다. 이 PC에서 [📺 송출 창 열기]로 연 송출 창에서만 유튜브가 나갑니다."; }, 2500);
-    ytButtons(); render();
-  };
-  function stopPanel() { if (!ytLive) return; ytLive = null; if (vbc) vbc.postMessage({ panel: null }); $("yt-stat").textContent = ""; $("yt-unmute").hidden = true; ytButtons(); render(); }
-  $("yt-stop").onclick = stopPanel;
-  $("yt-toggle").onclick = () => vbc && vbc.postMessage({ cmd: "toggle" });
-  $("yt-restart").onclick = () => vbc && vbc.postMessage({ cmd: "restart" });
-  $("yt-unmute").onclick = () => vbc && vbc.postMessage({ cmd: "unmute" });
-  paintRecent();
+  mountMediaUI($("md-root"), mctl, { full: true, mirror: true });
+  mctl.on(() => render());
 
   function askVideo() {
     if (!vbc) { $("vstat").textContent = "이 브라우저에서는 영상 조절을 할 수 없습니다."; return; }
@@ -426,7 +414,7 @@ requireAdmin($("gate"), () => {
   /* 재생 막대 (진짜 유튜브처럼): 끌어서 원하는 곳으로 · 앞뒤 10초 · 소리 크기. 송출 창이 0.5초마다 시간을 알려 줌 */
   const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s2 = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s2}` : `${m}:${s2}`; };
   let prog = { cur: 0, dur: 0, vol: 100, muted: false };
-  const bars = ["ybar-panel", "ybar-slide"].map((id) => $(id)).filter(Boolean).map((root) => {
+  const bars = ["ybar-slide"].map((id) => $(id)).filter(Boolean).map((root) => {
     const el = (k) => root.querySelector(`[data-yb="${k}"]`);
     const b = { root, seeking: false, voling: false };
     el("back").onclick = () => vbc && vbc.postMessage({ cmd: "skip", d: -10 });
@@ -450,20 +438,18 @@ requireAdmin($("gate"), () => {
     const d = e.data || {}; if (d.from !== "display") return;
     vHeard = Date.now();
     if (d.prog) { prog = d.prog; bars.forEach((b) => b.paint()); return; }
-    if (d.panelEnded) { if (ytLive) { ytLive = null; $("yt-stat").textContent = ""; $("yt-unmute").hidden = true; ytButtons(); render(); } return; }
     const txt = d.status === "error" ? "⚠ " + d.msg : (VSTAT[d.status] ?? "");
-    if (ytLive) { $("yt-stat").textContent = txt; $("yt-unmute").hidden = d.status !== "muted"; if (d.status === "error") { ytLive = null; ytButtons(); render(); } }
-    else { $("vstat").textContent = txt; $("v-unmute").hidden = d.status !== "muted"; }
+    $("vstat").textContent = txt; $("v-unmute").hidden = d.status !== "muted";
   };
   $("v-toggle").onclick = () => vbc && vbc.postMessage({ cmd: "toggle" });
   $("v-restart").onclick = () => vbc && vbc.postMessage({ cmd: "restart" });
   $("v-unmute").onclick = () => vbc && vbc.postMessage({ cmd: "unmute" });
 
   async function go(patch) {
-    stopPanel();   // 슬라이드를 움직이면 유튜브는 끝내고 슬라이드로
+    mctl.slideMoved();   // 슬라이드를 움직이면 '큰 화면' 유튜브는 끝내고 슬라이드로 ('소리만'은 계속)
     try { await live.update(patch); } catch (e) { alert(e.message); }
   }
-  const step = (d) => go({ deckId, index: clamp((live.state.index || 0) + (ytLive ? 0 : d), 0, Math.max(0, slides.length - 1)), mode: "slide" });
+  const step = (d) => go({ deckId, index: clamp((live.state.index || 0) + (mctl.screenNow() ? 0 : d), 0, Math.max(0, slides.length - 1)), mode: "slide" });
   const toggle = (m) => go({ deckId, mode: live.state.mode === m ? "slide" : m });
 
   // 다른 날짜를 고르면 그 예배를 송출 대상으로 바꿈 (처음 장부터)
