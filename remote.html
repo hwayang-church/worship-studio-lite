@@ -7,7 +7,7 @@
 addEventListener("error", function (e) {
   if (!/export|import|binding|module/i.test(String((e && e.message) || ""))) return;
   try { var t = +sessionStorage.getItem("wsl:heal") || 0; if (Date.now() - t < 60000) return; sessionStorage.setItem("wsl:heal", Date.now()); } catch (x) { return; }
-  var u = [location.href, "js/bulletin.js","js/church.js","js/conti.js","js/dateinput.js","js/deck.js","js/drive.js","js/firebase.js","js/fonts.js","js/fresh.js","js/hwp.js","js/live.js","js/media.js","js/player.js","js/pptx.js","js/printkit.js","js/render.js","js/version.js","js/viewers.js","firebase-config.js","css/studio.css"];
+  var u = [location.href, "js/autosave.js","js/bulletin.js","js/church.js","js/conti.js","js/dateinput.js","js/deck.js","js/drive.js","js/firebase.js","js/fonts.js","js/fresh.js","js/hwp.js","js/live.js","js/media.js","js/player.js","js/pptx.js","js/printkit.js","js/render.js","js/version.js","js/viewers.js","firebase-config.js","css/studio.css"];
   try { performance.getEntriesByType("resource").forEach(function (r) { if (r.name.indexOf(location.origin) === 0 && /\.(m?js|css)(\?|$)/.test(r.name)) u.push(r.name); }); } catch (x) {}
   Promise.all(u.map(function (x) { return fetch(new URL(x, location.href).href, { cache: "reload" }).catch(function () {}); })).then(function () { location.reload(); });
 }, true);
@@ -60,7 +60,8 @@ import { watchChurch } from "./js/church.js";
 import { watchDeck, expandItems, sectionsOf } from "./js/deck.js";
 import { createLive, clamp, keepAwake, watchDisplayPresence } from "./js/live.js";
 import { mountViewerButton } from "./js/viewers.js";
-import { createMediaCtl, mountMediaUI } from "./js/player.js";
+import { createMediaCtl, mountMediaUI, MAX_LIST } from "./js/player.js";   // MAX_LIST: 새 부품인지 확인용 (옛 부품이 섞이면 스스로 새로 받음)
+void MAX_LIST;
 
 const $ = (id) => document.getElementById(id);
 const buzz = () => { try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} };
