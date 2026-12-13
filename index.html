@@ -162,7 +162,8 @@ addEventListener("error", function (e) {
 ├─ 성경/          교회가 가진 성경 본문 파일 (장절을 찾아 성경 봉독 화면에 넣음)
 ├─ 주보틀/        (다음 단계에서 씀)
 ├─ 주보PDF/       (프로그램이 저장)
-└─ 콘티PDF/       (프로그램이 저장)</pre></details>
+├─ 콘티PDF/       (프로그램이 저장)
+└─ 주보글꼴/      (하고 싶을 때만) 주보에 쓴 글꼴 파일(.ttf·.otf). 넣으면 주보를 그 글꼴로 그림</pre></details>
       <p class="err" id="d-err"></p>
     </section>
 
@@ -344,7 +345,7 @@ else {
 (function () {
   var d = document.getElementById("bulletin-setup"), f = document.getElementById("bs-frame");
   if (!d || !f) return;
-  function open() { if (!f.src) f.src = "bulletin.html?setup=1"; }
+  function open() { if (!f.src) f.src = "bgbulletin.html?setup=1"; }   // 주보 방법 고르기(배경 PDF·추천 양식·원래 파일·구글) → 원래 파일은 bulletin.html?setup=1
   d.addEventListener("toggle", function () { if (d.open) open(); });
   function fit() { try { var h = f.contentDocument && f.contentDocument.documentElement.scrollHeight; if (h) f.style.height = Math.max(320, h + 8) + "px"; } catch (e) {} }
   setInterval(function () { if (d.open && f.src) fit(); }, 700);
