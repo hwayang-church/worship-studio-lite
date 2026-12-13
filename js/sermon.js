@@ -23,8 +23,17 @@ export function pickSermon(files, date) {
   if (!list.length) return null;
   const scored = list.map((f) => ({ f, s: Math.max(dateScore(f.name, date), dateScore(f.dir || "", date)) })).filter((x) => x.s).sort((a, b) => b.s - a.s);
   if (scored.length) return { file: scored[0].f, how: "date" };
-  if (list.length === 1) return { file: list[0], how: "only" };
+  if (list.length === 1 && !nameDate(list[0].name) && !nameDate(list[0].dir || "")) return { file: list[0], how: "only" };   // 날짜 없는 원고 하나
   return null;
+}
+/** 이름 속 날짜 "12-13", "1213", "2026.12.13", "12월 13일" → "MM-DD" (없으면 "") */
+export function nameDate(name) {
+  const s = String(name || "");
+  let m = s.match(/(?<!\d)(?:20)?\d{2}\s*[.\-_/년]?\s*(\d{1,2})\s*[.\-_/월]\s*(\d{1,2})\s*일?(?!\d)/) || s.match(/(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일/)
+    || s.match(/(?<!\d)(?:20\d{2}|\d{2})?(0[1-9]|1[0-2])([0-2]\d|3[01])(?!\d)/) || s.match(/(?<!\d)(\d{1,2})\s*[.\-_/]\s*(\d{1,2})(?!\d)/);
+  if (!m) return "";
+  const mo = +m[1], d = +m[2]; if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return "";
+  return String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0");
 }
 
 /** 원고 글 줄들: 한글은 브라우저에서 열어 읽고(rhwp), 워드·구글 문서는 드라이브 다리가 문단을 줌 */
@@ -128,5 +137,28 @@ export function sermonValues(spots, info) {
     out.push({ k: "sermon", u: spots.sermon.u, v, label: "📜 설교 제목" });
   }
   if (spots.bible && info.ref) out.push({ k: "bible", u: spots.bible.u, v: refLike(spots.bible.u.text, info.ref), label: "📜 성경봉독" });
+  return out;
+}
+
+/**
+ * 원고 속에서 인용한 성경 구절들 (나온 차례, 같은 것은 한 번, 설교 본문 main과 같은 것은 뺌).
+ * 장과 절이 함께 있는 것만 ("요 3:16", "로마서 8장 28절", "(시 23:1-3)") — 낱말 속 우연한 숫자는 빼려고
+ */
+export function quotedRefs(lines, main, max = 20) {
+  const text = (lines || []).join("\n"), out = [], seen = new Set();
+  if (main) seen.add(refLabel(main));
+  const RE = /([1-3]?[ \t]?[가-힣A-Za-z]{1,10})\s*\.?\s*(\d{1,3})\s*(?:[:：∶]|장\s*\d{1,3}\s*절|장\s*\d)\s*\d{0,3}/g;
+  for (const m of text.matchAll(RE)) {
+    const piece = text.slice(m.index, m.index + m[0].length + 24).split("\n")[0];
+    const r = parseRef(piece); if (!r || !r.v) continue;
+    // 찾은 책 이름이 이 자리의 낱말 끝에 붙어 있어야 함 ("감사합니다 3:16" 같은 엉뚱한 것 빼기: 책 이름 앞 글자가 한글이면 약칭은 안 됨)
+    const word = m[1].replace(/\s+/g, ""), full = bookName(r.book), ab = bookAbbr(r.book);
+    const tail = [full, full.replace(/(서|기|복음)$/, ""), ab].filter(Boolean).find((n) => word.endsWith(n));
+    if (!tail) continue;
+    if (tail.length <= 2 && word.length > tail.length && !/^(성경|본문|말씀)/.test(word.slice(0, word.length - tail.length))) continue;
+    const label = refLabel(r); if (seen.has(label)) continue;
+    seen.add(label); out.push(r);
+    if (out.length >= max) break;
+  }
   return out;
 }
